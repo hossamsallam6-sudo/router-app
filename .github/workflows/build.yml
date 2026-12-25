@@ -1,0 +1,208 @@
+name: APK
+on: [push, workflow_dispatch]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: '8.7' }
+      - name: Create project
+        run: |
+          mkdir -p app/src/main/java/my/router app/src/main/assets
+          cat > settings.gradle <<'EOF'
+          pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+          dependencyResolutionManagement { repositories { google(); mavenCentral() } }
+          include ':app'
+          EOF
+          cat > app/build.gradle <<'EOF'
+          plugins { id 'com.android.application' version '8.5.2' }
+          android {
+            namespace 'my.router'
+            compileSdk 34
+            defaultConfig { applicationId 'my.router'; minSdk 24; targetSdk 34; versionCode 1; versionName '1' }
+          }
+          EOF
+          cat > app/src/main/AndroidManifest.xml <<'EOF'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+            <uses-permission android:name="android.permission.INTERNET"/>
+            <application android:label="راوتر البيت" android:usesCleartextTraffic="true"
+              android:theme="@android:style/Theme.DeviceDefault.Light.NoActionBar">
+              <activity android:name=".Main" android:exported="true" android:configChanges="orientation|screenSize">
+                <intent-filter>
+                  <action android:name="android.intent.action.MAIN"/>
+                  <category android:name="android.intent.category.LAUNCHER"/>
+                </intent-filter>
+              </activity>
+            </application>
+          </manifest>
+          EOF
+          cat > app/src/main/assets/r.js <<'EOF'
+          window.R = {
+            docs: function () {
+              var a = [document];
+              document.querySelectorAll('iframe,frame').forEach(function (f) {
+                try { a.push(f.contentDocument); } catch (e) {}
+              });
+              return a;
+            },
+            text: function () { return R.docs().map(function (d) { return d.body.innerText; }).join('\n'); },
+            click: function (t) {
+              var hit = null;
+              R.docs().some(function (d) {
+                return Array.prototype.some.call(d.querySelectorAll('a,span,div,p,li,td,h1,h2,h3,input,button'), function (e) {
+                  var s = (e.value && e.tagName === 'INPUT' ? e.value : e.textContent).trim();
+                  if (s === t && e.offsetParent && !e.querySelector('div,a,input')) { hit = e; return true; }
+                  return false;
+                });
+              });
+              if (hit) hit.click();
+            },
+            usage: function () {
+              var r = /SSID(\d) \((?:2\.4|5)GHz\)\s+SSID Name\s+([^\t\n]*)[\s\S]*?Bytes Received\/Bytes Sent\s+(\d+)\/(\d+)/g, m, a = [], t = R.text();
+              while ((m = r.exec(t))) a.push({ id: m[1], name: m[2].trim(), bytes: Number(m[3]) + Number(m[4]), rx: Number(m[3]), tx: Number(m[4]) });
+              return JSON.stringify(a);
+            },
+            devices: function () {
+              var r = /SSID\s+(SSID\d)\s+Name[ \t]*([^\n]*?)\s+IPv4 Address\s+([\d.]+)\s+MAC Address\s+([0-9a-f:]{17})/gi, m, a = [], t = R.text();
+              while ((m = r.exec(t))) a.push((m[2].trim() || 'جهاز بدون اسم') + '\n' + m[4] + '  (' + m[1] + ')');
+              return a.join('\n\n');
+            },
+            dump: function () {
+              return R.docs().map(function (d) {
+                var c = d.documentElement.cloneNode(true);
+                c.querySelectorAll('script,style').forEach(function (e) { e.remove(); });
+                c.querySelectorAll('input').forEach(function (e) { e.removeAttribute('value'); });
+                return c.outerHTML;
+              }).join('\n').slice(0, 90000);
+            }
+          };
+          EOF
+          cat > app/src/main/java/my/router/Main.java <<'EOF'
+          package my.router;
+          import android.app.*;
+          import android.content.*;
+          import android.net.http.SslError;
+          import android.os.*;
+          import android.text.InputType;
+          import android.view.View;
+          import android.webkit.*;
+          import android.widget.*;
+          import org.json.*;
+          import java.util.function.Consumer;
+
+          public class Main extends Activity {
+            WebView web; SharedPreferences db; String js; Handler h = new Handler(Looper.getMainLooper());
+
+            protected void onCreate(Bundle b) {
+              super.onCreate(b);
+              db = getSharedPreferences("d", 0);
+              try { js = new java.util.Scanner(getAssets().open("r.js"), "UTF-8").useDelimiter("\\A").next(); } catch (Exception e) { js = ""; }
+              LinearLayout root = new LinearLayout(this); root.setOrientation(1); root.setFitsSystemWindows(true);
+              LinearLayout bar = new LinearLayout(this); bar.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+              button(bar, "الأجهزة", v -> devices());
+              button(bar, "الاستهلاك", v -> usage());
+              button(bar, "حظر ومواعيد", v -> go("Internet", "Parental Controls"));
+              button(bar, "السرعة", v -> go("Internet", "QoS", "Traffic Policing"));
+              button(bar, "الشبكات", v -> go("Local Network", "WLAN"));
+              button(bar, "تصدير الصفحة", v -> run("R.dump()", s -> startActivity(Intent.createChooser(
+                  new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, s), "مشاركة"))));
+              HorizontalScrollView sc = new HorizontalScrollView(this); sc.addView(bar); root.addView(sc);
+              web = new WebView(this);
+              WebSettings s = web.getSettings();
+              s.setJavaScriptEnabled(true); s.setDomStorageEnabled(true); s.setUseWideViewPort(true);
+              s.setLoadWithOverviewMode(true); s.setBuiltInZoomControls(true); s.setDisplayZoomControls(false);
+              web.setWebChromeClient(new WebChromeClient());
+              web.setWebViewClient(new WebViewClient() {
+                public void onReceivedSslError(WebView w, SslErrorHandler x, SslError e) {
+                  if ("192.168.1.1".equals(android.net.Uri.parse(e.getUrl()).getHost())) x.proceed(); else x.cancel();
+                }
+              });
+              root.addView(web, new LinearLayout.LayoutParams(-1, 0, 1));
+              setContentView(root);
+              web.loadUrl("http://192.168.1.1");
+            }
+
+            void button(LinearLayout bar, String t, View.OnClickListener l) {
+              Button x = new Button(this); x.setText(t); x.setOnClickListener(l); bar.addView(x);
+            }
+
+            void run(String expr, Consumer<String> done) {
+              web.evaluateJavascript(js + ";" + expr, v -> {
+                try { Object o = new JSONTokener(v).nextValue(); if (done != null) done.accept(o instanceof String ? (String) o : ""); } catch (Exception e) {}
+              });
+            }
+
+            void go(String... steps) {
+              for (int i = 0; i < steps.length; i++) {
+                String t = steps[i];
+                h.postDelayed(() -> run("R.click('" + t + "')", null), i * 2000L);
+              }
+            }
+
+            void show(String title, String msg) {
+              new AlertDialog.Builder(this).setTitle(title).setMessage(msg).setPositiveButton("تمام", null).show();
+            }
+
+            void devices() {
+              go("Local Network", "Status");
+              h.postDelayed(() -> run("if(!R.devices())R.click('WLAN Client Status')", null), 4000);
+              h.postDelayed(() -> run("R.devices()", s -> show("الأجهزة المتصلة", s.isEmpty() ? "سجل دخول الأول وجرب تاني" : s)), 7000);
+            }
+
+            void usage() {
+              go("Local Network", "Status", "Refresh");
+              h.postDelayed(() -> run("R.usage()", this::count), 7000);
+            }
+
+            void count(String json) {
+              try {
+                JSONArray a = new JSONArray(json);
+                if (a.length() == 0) { show("الاستهلاك", "مقدرتش أقرأ العداد. سجل دخول وجرب تاني"); return; }
+                SharedPreferences.Editor ed = db.edit();
+                StringBuilder out = new StringBuilder();
+                String[] ids = new String[a.length()], names = new String[a.length()];
+                for (int i = 0; i < a.length(); i++) {
+                  JSONObject n = a.getJSONObject(i);
+                  String id = n.getString("id");
+                  long total = db.getLong("total" + id, 0);
+                  for (String k : new String[]{"rx", "tx"}) {
+                    long now = n.getLong(k), last = db.getLong(k + id, -1);
+                    if (last >= 0) total += now >= last ? now - last : (last > 3000000000L ? now + 4294967296L - last : now);
+                    ed.putLong(k + id, now);
+                  }
+                  ed.putLong("total" + id, total);
+                  float limit = db.getFloat("limit" + id, 0), gb = total / 1e9f;
+                  ids[i] = id; names[i] = n.getString("name");
+                  if (n.getLong("bytes") == 0 && total == 0) continue;
+                  out.append(names[i]).append(": ").append(String.format("%.2f", gb)).append(" جيجا");
+                  if (limit > 0) out.append(" من ").append(limit).append(gb >= limit ? "  ⚠️ خلص الحد" : "");
+                  out.append("\n");
+                }
+                ed.apply();
+                new AlertDialog.Builder(this).setTitle("استهلاك الشبكات").setMessage(out)
+                  .setPositiveButton("تمام", null)
+                  .setNeutralButton("تحديد حد", (d, w) -> pick(ids, names))
+                  .setNegativeButton("تصفير الشهر", (d, w) -> {
+                    SharedPreferences.Editor e = db.edit();
+                    for (String id : ids) e.remove("total" + id);
+                    e.apply();
+                  }).show();
+              } catch (JSONException e) { show("خطأ", e.getMessage()); }
+            }
+
+            void pick(String[] ids, String[] names) {
+              new AlertDialog.Builder(this).setTitle("اختار الشبكة").setItems(names, (d, i) -> {
+                EditText in = new EditText(this); in.setInputType(InputType.TYPE_CLASS_NUMBER); in.setHint("جيجا");
+                new AlertDialog.Builder(this).setTitle(names[i]).setView(in).setPositiveButton("حفظ", (x, w) -> {
+                  String v = in.getText().toString();
+                  if (v.length() > 0) db.edit().putFloat("limit" + ids[i], Float.parseFloat(v)).apply();
+                }).show();
+              }).show();
+            }
+          }
+          EOF
+      - run: gradle assembleDebug --no-daemon
+      - uses: actions/upload-artifact@v4
+        with: { name: router-apk, path: app/build/outputs/apk/debug/app-debug.apk }
