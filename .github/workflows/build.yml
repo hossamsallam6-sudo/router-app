@@ -24,7 +24,16 @@ jobs:
         run: |
           unzip -q WE_Router_Manager_Android_Source.zip -d project
           cp -a project/WE_Router_Manager_Android_Source/. .
-
+      - name: Align Java and Kotlin targets
+        run: |
+          cat >> app/build.gradle.kts <<'EOF'
+          android {
+            compileOptions {
+              sourceCompatibility = JavaVersion.VERSION_17
+              targetCompatibility = JavaVersion.VERSION_17
+            }
+          }
+          EOF
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
