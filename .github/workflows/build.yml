@@ -1,269 +1,40 @@
-name: APK
-on: [push, workflow_dispatch]
+
+name: Build WE Router Manager APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ "main" ]
+
 jobs:
   build:
     runs-on: ubuntu-latest
-    steps:
-      - uses: actions/setup-java@v4
-        with: { distribution: temurin, java-version: '17' }
-      - uses: gradle/actions/setup-gradle@v4
-        with: { gradle-version: '8.7' }
-      - name: Create project
-        run: |
-          mkdir -p app/src/main/java/my/router app/src/main/assets
-          cat > settings.gradle <<'EOF'
-          pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
-          dependencyResolutionManagement { repositories { google(); mavenCentral() } }
-          include ':app'
-          EOF
-          cat > app/build.gradle <<'EOF'
-          plugins { id 'com.android.application' version '8.5.2' }
-          android {
-            namespace 'my.router'
-            compileSdk 34
-            defaultConfig { applicationId 'my.router'; minSdk 24; targetSdk 34; versionCode 2; versionName '2' }
-          }
-          EOF
-          cat > app/src/main/AndroidManifest.xml <<'EOF'
-          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-            <uses-permission android:name="android.permission.INTERNET"/>
-            <application android:label="راوتر البيت" android:usesCleartextTraffic="true"
-              android:theme="@android:style/Theme.DeviceDefault.Light.NoActionBar">
-              <activity android:name=".Main" android:exported="true" android:configChanges="orientation|screenSize">
-                <intent-filter>
-                  <action android:name="android.intent.action.MAIN"/>
-                  <category android:name="android.intent.category.LAUNCHER"/>
-                </intent-filter>
-              </activity>
-            </application>
-          </manifest>
-          EOF
-          cat > app/src/main/java/my/router/Main.java <<'EOF'
-          package my.router;
-          import android.app.Activity;
-          import android.net.Uri;
-          import android.net.http.SslError;
-          import android.os.*;
-          import android.webkit.*;
-          import android.widget.FrameLayout;
 
-          public class Main extends Activity {
-            protected void onCreate(Bundle b) {
-              super.onCreate(b);
-              String s0 = "";
-              try { s0 = new java.util.Scanner(getAssets().open("a.js"), "UTF-8").useDelimiter("\\A").next(); } catch (Exception e) {}
-              final String js = s0;
-              final WebView web = new WebView(this);
-              WebSettings s = web.getSettings();
-              s.setJavaScriptEnabled(true); s.setDomStorageEnabled(true);
-              s.setUseWideViewPort(true); s.setLoadWithOverviewMode(true);
-              web.setWebChromeClient(new WebChromeClient());
-              web.setWebViewClient(new WebViewClient() {
-                public void onReceivedSslError(WebView w, SslErrorHandler x, SslError e) {
-                  if ("192.168.1.1".equals(Uri.parse(e.getUrl()).getHost())) x.proceed(); else x.cancel();
-                }
-              });
-              FrameLayout f = new FrameLayout(this); f.setFitsSystemWindows(true); f.addView(web); setContentView(f);
-              web.loadUrl("http://192.168.1.1");
-              final Handler h = new Handler(Looper.getMainLooper());
-              h.post(new Runnable() { public void run() { web.evaluateJavascript(js, null); h.postDelayed(this, 1500); } });
-            }
-          }
-          EOF
-          cat > app/src/main/assets/a.js <<'EOF'
-          (function () {
-          if (window.APP) { APP.show(); return; }
-          if (!document.body) return;
-          var $ = function (i) { return document.getElementById(i); };
-          var sleep = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); };
-          var store = function (k, v) { if (v === undefined) return JSON.parse(localStorage.getItem(k) || 'null'); localStorage.setItem(k, JSON.stringify(v)); };
-          var raw = false, busy = false;
-          var vp = document.createElement('meta'); vp.name = 'viewport'; vp.content = 'width=device-width,initial-scale=1';
-          var ui = document.createElement('div'); ui.dir = 'rtl';
-          ui.style.cssText = 'position:fixed;inset:0;z-index:2147483647;background:#f4f2f8;overflow:auto;font:16px sans-serif;color:#222';
-          document.body.appendChild(ui);
-          function el(tag, text, css, parent) { var e = document.createElement(tag); e.textContent = text || ''; e.style.cssText = css || ''; if (parent) parent.appendChild(e); return e; }
-          function btn(text, fn, parent, color) {
-            var b = el('button', text, 'margin:4px;padding:10px 14px;border:0;border-radius:10px;font-size:15px;color:#fff;background:' + (color || '#5b2a86'), parent);
-            b.onclick = function () { run(fn); }; return b;
-          }
-          var bar = el('div', '', 'position:sticky;top:0;background:#fff;padding:6px;text-align:center', ui);
-          var msg = el('div', '', 'text-align:center;padding:8px;color:#5b2a86', ui);
-          var list = el('div', '', 'padding:8px', ui);
-          async function run(fn) {
-            if (busy) return; busy = true; msg.textContent = 'لحظة... متقفلش التطبيق';
-            try { await fn(); msg.textContent = ''; } catch (e) { msg.textContent = 'حصلت مشكلة: ' + e.message; }
-            busy = false;
-          }
-          async function wait(test) { for (var i = 0; i < 30; i++) { if (test()) return; await sleep(400); } throw new Error('صفحة الروتر مفتحتش، جرب تاني'); }
-          async function click(id) { await wait(function () { return $(id); }); $(id).click(); await sleep(1500); }
-          function set(id, v) {
-            var e = $(id); if (!e) throw new Error('خانة ناقصة ' + id);
-            e.value = v; ['input', 'keyup', 'change', 'blur'].forEach(function (t) { e.dispatchEvent(new Event(t, { bubbles: true })); });
-          }
-          function check(id, on) { var e = $(id); if (!e) throw new Error('خانة ناقصة ' + id); if (e.checked !== on) e.click(); }
-          function rows(kind) { return Array.from(document.querySelectorAll('[id^="instName_' + kind + ':"]')).map(function (e) { return { n: e.id.split(':')[1], name: e.textContent.trim(), el: e }; }); }
-          async function open(kind, row) { if (row.el.getAttribute('aria-expanded') !== 'true') { row.el.click(); await sleep(600); } }
-          async function add(kind) {
-            var before = rows(kind).length; await click('addInstBar_' + kind);
-            var r = rows(kind); if (r.length <= before) throw new Error('الروتر وصل لأقصى عدد قواعد');
-            return r[r.length - 1];
-          }
-          async function apply(id) {
-            await click(id); await sleep(2500);
-            var bad = Array.from(document.querySelectorAll('#childPage .errorHint, #childPage .externErrorHint')).find(function (e) { return e.offsetParent && e.textContent.trim(); });
-            if (bad) throw new Error('الروتر رفض: ' + bad.textContent.trim());
-          }
-          async function parental() { await click('internet'); await click('parentCtrl'); await wait(function () { return $('addInstBar_ParentCtrl'); }); await sleep(1000); }
-          function macOf(prefix, n) { return [0, 1, 2, 3, 4, 5].map(function (k) { var e = $(prefix + k + ':' + n); return e ? e.value : ''; }).join(':').toLowerCase(); }
-          function ruleFor(mac) { return rows('ParentCtrl').find(function (r) { return macOf('sub_ChildId', r.n) === mac; }); }
-          function stateOf(mac) {
-            var r = ruleFor(mac); if (!r || !$('Enable1:ParentCtrl:' + r.n).checked) return '';
-            var v = function (k) { return ('0' + $(k + ':' + r.n).value).slice(-2); };
-            var a = v('StartHour') + ':' + v('StartMin'), b = v('EndHour') + ':' + v('EndMin');
-            return a === '00:00' && b === '23:59' ? 'محظور' : 'ممنوع من ' + a + ' لـ ' + b;
-          }
-          async function setRule(d, on, from, to) {
-            await parental();
-            var r = ruleFor(d.mac);
-            if (!r) {
-              if (!on) return;
-              r = await add('ParentCtrl'); await open('ParentCtrl', r);
-              set('Name:ParentCtrl:' + r.n, 'app-' + d.mac.replace(/:/g, '').slice(-6));
-              d.mac.split(':').forEach(function (x, k) { set('sub_ChildId' + k + ':' + r.n, x); });
-            } else await open('ParentCtrl', r);
-            var n = r.n;
-            check((on ? 'Enable1' : 'Enable0') + ':ParentCtrl:' + n, true);
-            if (on) {
-              check('EveryDay:' + n, true);
-              set('StartHour:' + n, from[0]); set('StartMin:' + n, from[1]); set('EndHour:' + n, to[0]); set('EndMin:' + n, to[1]);
-              set('FilterMode:' + n, 'NotAllowed');
-            }
-            await apply('Btn_apply_ParentCtrl:' + n);
-          }
-          async function speed(d, mbps) {
-            var key = d.mac.replace(/:/g, '').slice(-6);
-            await click('internet'); await click('qos');
-            if (mbps) {
-              await click('qosBasic');
-              await wait(function () { return document.querySelector('#childPage input[type=radio]'); });
-              var on = document.querySelector('#childPage input[type=radio]');
-              if (!on.checked) {
-                on.click();
-                var ok = document.querySelector('#childPage .Btn_apply, #childPage input[value="Apply"]');
-                if (!ok) throw new Error('شغّل QoS من صفحة الروتر مرة واحدة');
-                ok.click(); await sleep(3000);
-              }
-              await click('qosSpeed'); await wait(function () { return $('addInstBar_QosSpeed'); }); await sleep(800);
-              var p = rows('QosSpeed').find(function (r) { return r.name === 's' + key; }) || await add('QosSpeed');
-              await open('QosSpeed', p);
-              var rate = Math.round(mbps * 1000000);
-              set('Alias:' + p.n, 's' + key); set('MeterType:' + p.n, 'SimpleTokenBucket');
-              set('CommittedRate:' + p.n, rate); set('CommittedBurstSize:' + p.n, Math.max(1500, Math.round(rate / 8)));
-              set('ConformingAction_S:' + p.n, 'Null'); set('NonConformingAction_S:' + p.n, 'Drop');
-              check('Enable1:' + p.n, true);
-              await apply('Btn_apply_QosSpeed:' + p.n);
-            }
-            await click('qosType'); await wait(function () { return $('addInstBar_QoSType'); }); await sleep(800);
-            var P = 'OBJ_QOSQC_ID.';
-            for (var side of [['u', 'LAN', 'MACSrc'], ['d', 'WAN', 'MACDest']]) {
-              var name = side[0] + key;
-              var r = rows('QoSType').find(function (x) { return x.name === name; });
-              if (!r && !mbps) continue;
-              if (!r) r = await add('QoSType');
-              await open('QoSType', r);
-              var s = ':QoSType:' + r.n;
-              if (mbps) {
-                set(P + 'Alias' + s, name); set(P + 'DevIn' + s, side[1]);
-                d.mac.split(':').forEach(function (x, k) { set('sub_' + P + side[2] + ':QoSType' + k + ':' + r.n, x); });
-                var sel = $(P + 'PolicerQueue' + s);
-                var opt = Array.from(sel.options).find(function (o) { return o.text.trim() === 's' + key; });
-                if (!opt) throw new Error('قاعدة السرعة متسجلتش');
-                set(P + 'PolicerQueue' + s, opt.value);
-              }
-              check(P + (mbps ? 'Enable1' : 'Enable0') + s, true);
-              await apply('Btn_apply_QoSType:' + r.n);
-            }
-            var sp = store('speed') || {}; sp[d.mac] = mbps; store('speed', sp);
-          }
-          function text() { return $('page_content').innerText; }
-          async function status() {
-            await click('localnet'); await wait(function () { return /Bytes Received/.test(text()); }); await sleep(800);
-          }
-          async function devices() {
-            await status();
-            if (!/Client-1/.test(text())) {
-              var h = Array.from(document.querySelectorAll('#page_content *')).find(function (e) { return !e.children.length && e.textContent.trim() === 'WLAN Client Status'; });
-              if (h) h.click();
-              await sleep(3000);
-            }
-            var re = /SSID\s+(SSID\d)\s+Name[ \t]*([^\n]*?)\s+IPv4 Address\s+([\d.]*)\s+MAC Address\s+([0-9a-f:]{17})/gi, m, found = [], t = text();
-            while ((m = re.exec(t))) found.push({ net: m[1], name: m[2].trim(), mac: m[4].toLowerCase() });
-            await parental();
-            var names = store('names') || {}, sp = store('speed') || {};
-            found.forEach(function (d) { d.state = stateOf(d.mac); });
-            list.textContent = '';
-            el('h3', 'المتصلين دلوقتي: ' + found.length, '', list);
-            found.forEach(function (d) {
-              var c = el('div', '', 'background:#fff;border-radius:14px;padding:10px;margin-bottom:10px', list);
-              el('b', names[d.mac] || d.name || 'جهاز بدون اسم', '', c);
-              el('div', d.mac + (d.state ? ' • ' + d.state : '') + (sp[d.mac] ? ' • سرعة ' + sp[d.mac] + ' ميجا' : ''), 'color:#777;font-size:13px', c);
-              var blocked = d.state === 'محظور';
-              btn(blocked ? 'فك الحظر' : 'حظر', async function () {
-                if (!confirm(blocked ? 'تفك الحظر؟' : 'تحظر الجهاز؟ لو له مواعيد هتتغير. متحظرش موبايلك')) return;
-                await setRule(d, !blocked, [0, 0], [23, 59]); await devices();
-              }, c, blocked ? '#2e7d32' : '#c62828');
-              btn('السرعة', async function () {
-                var v = prompt('السرعة بالميجا (مثلا 2)، واكتب 0 لإلغاء التحديد', sp[d.mac] || '2');
-                if (v === null || isNaN(Number(v)) || v === '') return;
-                await speed(d, Number(v)); await devices();
-              }, c);
-              btn('مواعيد', async function () {
-                var v = prompt('امنع النت من ساعة كام لساعة كام؟ (مثلا 0-7)', '0-7');
-                var m = v && v.match(/^(\d{1,2})-(\d{1,2})$/);
-                if (!m || m[1] > 23 || m[2] > 23) return;
-                await setRule(d, true, [Number(m[1]), 0], [Number(m[2]), 0]); await devices();
-              }, c);
-              if (d.state && !blocked) btn('إلغاء المواعيد', async function () { await setRule(d, false); await devices(); }, c, '#2e7d32');
-              btn('اسم', async function () { var v = prompt('اسم الجهاز', names[d.mac] || d.name); if (v) { names[d.mac] = v; store('names', names); await devices(); } }, c, '#607d8b');
-            });
-          }
-          async function usage() {
-            await status();
-            var re = /SSID(\d) \((?:2\.4|5)GHz\)\s+SSID Name\s+([^\t\n]*)[\s\S]*?Bytes Received\/Bytes Sent\s+(\d+)\/(\d+)/g, m, t = text();
-            var u = store('usage') || {}, lim = store('limit') || {}, all = 0;
-            list.textContent = '';
-            while ((m = re.exec(t))) (function (id, name, now) {
-              var x = u[id] || { total: 0, last: null };
-              if (x.last) now.forEach(function (v, i) { var old = x.last[i]; x.total += v >= old ? v - old : (old > 3e9 ? v + 4294967296 - old : v); });
-              x.last = now; u[id] = x;
-              if (!x.total && !now[0]) return;
-              var gb = x.total / 1e9, max = lim[id]; all += gb;
-              var c = el('div', '', 'background:#fff;border-radius:14px;padding:10px;margin-bottom:10px', list);
-              el('b', name, '', c);
-              el('div', gb.toFixed(2) + ' جيجا' + (max ? ' من ' + max : '') + (max && gb >= max ? ' ⚠️ الحد خلص' : ''), 'font-size:20px', c);
-              btn('تحديد حد', async function () { var v = prompt('الحد بالجيجا (0 لإلغائه)', max || ''); if (v !== null && !isNaN(Number(v))) { lim[id] = Number(v); store('limit', lim); await usage(); } }, c);
-              btn('تصفير', async function () { if (confirm('تصفر العداد؟')) { u[id].total = 0; store('usage', u); await usage(); } }, c, '#607d8b');
-            })(m[1], m[2].trim(), [Number(m[3]), Number(m[4])]);
-            store('usage', u);
-            el('h3', 'المجموع من وقت التسجيل: ' + all.toFixed(2) + ' جيجا', '', list);
-          }
-          btn('📱 الأجهزة', devices, bar); btn('📊 الاستهلاك', usage, bar);
-          btn('⚙️ الروتر', async function () { raw = true; APP.show(); }, bar, '#607d8b');
-          var back = el('button', 'رجوع للتطبيق', 'position:fixed;bottom:10px;left:10px;z-index:2147483647;padding:14px;font-size:18px;display:none', document.body);
-          back.onclick = function () { raw = false; APP.show(); };
-          window.APP = {
-            show: function () {
-              var logged = !!$('internet'), on = logged && !raw;
-              ui.style.display = on ? 'block' : 'none';
-              back.style.display = logged && raw ? 'block' : 'none';
-              if (on && !vp.parentNode) document.head.appendChild(vp);
-              if (!on && vp.parentNode) { vp.content = 'width=980'; vp.remove(); vp.content = 'width=device-width,initial-scale=1'; }
-            }
-          };
-          APP.show();
-          })();
-          EOF
-      - run: gradle assembleDebug --no-daemon
-      - uses: actions/upload-artifact@v4
-        with: { name: router-apk, path: app/build/outputs/apk/debug/app-debug.apk }
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Extract Android project
+        run: |
+          unzip -q WE_Router_Manager_Android_Source.zip -d project
+          cp -a project/. .
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Build APK
+        run: gradle --no-daemon assembleDebug
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: WE-Router-Manager-debug
+          path: app/build/outputs/apk/debug/app-debug.apk
