@@ -23,7 +23,7 @@ jobs:
       - name: Extract Android project
         run: |
           unzip -q WE_Router_Manager_Android_Source.zip -d project
-          cp -a project/. .
+          cp -a project/WE_Router_Manager_Android_Source/. .
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
