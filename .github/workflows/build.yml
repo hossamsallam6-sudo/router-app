@@ -22,7 +22,7 @@ jobs:
 
       - name: Extract Android project
         run: |
-          unzip -q WE_Router_Manager_Android_Source.zip -d project
+          unzip -q WE_Router_Manager_Android_Fix-2.zip -d project
           cp -a project/WE_Router_Manager_Android_Source/. .
       - name: Align Java and Kotlin targets
         run: |
